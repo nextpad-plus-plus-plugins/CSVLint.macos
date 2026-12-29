@@ -1,4 +1,5 @@
 #import "CsvLintDialogs.h"
+#include "CsvSettingsIO.h"
 
 // ── shared modal-dialog scaffolding ─────────────────────────────────────────
 
@@ -55,6 +56,10 @@ static NSButton *addCheck(NSView *v, NSString *title, bool on,
     [v addSubview:c];
     return c;
 }
+
+// Bold section header; defined with the Settings-dialog helpers below,
+// also used by the Reformat dialog's General settings group.
+static NSTextField *setSection(NSView *v, NSString *title, CGFloat y);
 
 /// OK/Cancel row; returns YES when the user confirmed.
 static bool runDialog(NSWindow *win, CsvDlgController *ctl) {
@@ -149,27 +154,52 @@ bool csvDlgReformat(const CsvDefinition &csvdef, std::string &newSeparator,
                     bool &updateSeparator, std::string &newDateTime,
                     std::string &newDecimal, std::string &replaceCrLf, bool &alignVert) {
     CsvDlgController *ctl = [CsvDlgController new];
-    NSWindow *win = makeDialog(@"Reformat data", 380, 260);
+    NSWindow *win = makeDialog(@"Reformat data", 380, 372);
     NSView *v = win.contentView;
 
-    NSButton *updSep = addCheck(v, @"Change separator to:", false, 15, 222, 160);
+    NSButton *updSep = addCheck(v, @"Change separator to:", false, 15, 334, 160);
     NSPopUpButton *sepPopup = addPopup(v, @[@"Comma ,", @"Semicolon ;", @"Tab", @"Pipe |",
-                                            @"Fixed width"], 180, 218, 185);
+                                            @"Fixed width"], 180, 330, 185);
     // preselect something different from the current separator
     if (csvdef.Separator == ',') [sepPopup selectItemAtIndex:1];
 
-    addLabel(v, @"Datetime format:", 15, 189, 160);
-    NSTextField *dtField = addField(v, @"", 180, 185, 185);
+    addLabel(v, @"Datetime format:", 15, 301, 160);
+    NSTextField *dtField = addField(v, @"", 180, 297, 185);
     dtField.placeholderString = @"e.g. yyyy-MM-dd (empty = unchanged)";
 
-    addLabel(v, @"Decimal separator:", 15, 156, 160);
+    addLabel(v, @"Decimal separator:", 15, 268, 160);
     NSPopUpButton *decPopup = addPopup(v, @[@"(unchanged)", @"Point .", @"Comma ,"],
-                                       180, 152, 185);
+                                       180, 264, 185);
 
-    addLabel(v, @"Replace CR/LF in values by:", 15, 123, 160);
-    NSTextField *crlfField = addField(v, @" ", 180, 119, 185);
+    addLabel(v, @"Replace CR/LF in values by:", 15, 235, 160);
+    NSTextField *crlfField = addField(v, @" ", 180, 231, 185);
 
-    NSButton *align = addCheck(v, @"Align columns vertically", false, 180, 92, 185);
+    NSButton *align = addCheck(v, @"Align columns vertically", false, 180, 204, 185);
+
+    // ── General settings (Windows ReformatForm parity, issue #503) ─────
+    // These two rows edit the GLOBAL settings — the same values the
+    // Settings dialog's Edit section shows — and every reformat applies
+    // them. Surfacing them here matches Windows, where ReformatForm
+    // embeds the group and writes Main.Settings on OK.
+    CsvSettings &st = csvSettings();
+    setSection(v, @"General settings", 172);
+    addLabel(v, @"Trim all values:", 15, 144, 150);
+    NSButton *trimChk = addCheck(v, @"Trim values (recommended)", st.TrimValues,
+                                 172, 142, 200);
+    trimChk.toolTip = @"It is generally recommended to enable TrimValues, "
+                      @"especially when reformatting datetime/decimal values "
+                      @"or working with fixed width data.";
+    addLabel(v, @"Re-apply quotes:", 15, 112, 160);
+    NSPopUpButton *quotesPopup = addPopup(v, @[
+        @"None / Minimal", @"Values with spaces", @"All string values",
+        @"All non-numeric values", @"All values"], 180, 108, 185);
+    if (st.ReformatQuotes >= 0 && st.ReformatQuotes <= 4)
+        [quotesPopup selectItemAtIndex:st.ReformatQuotes];
+
+    NSTextField *note = addLabel(v,
+        @"(note: always back-up your data files to prevent data loss)", 15, 76, 350);
+    note.font = [NSFont systemFontOfSize:11];
+    note.textColor = NSColor.secondaryLabelColor;
 
     if (!runDialog(win, ctl)) return false;
 
@@ -182,6 +212,12 @@ bool csvDlgReformat(const CsvDefinition &csvdef, std::string &newSeparator,
     newDecimal = didx == 0 ? "" : (didx == 1 ? "." : ",");
     replaceCrLf = crlfField.stringValue.UTF8String ?: " ";
     alignVert = align.state == NSControlStateValueOn;
+
+    // General settings persist on OK, like Windows ReformatForm btnOk_Click.
+    st.TrimValues = trimChk.state == NSControlStateValueOn;
+    long qidx = quotesPopup.indexOfSelectedItem;
+    st.ReformatQuotes = qidx < 0 ? 0 : (int)qidx;
+    csvSettingsSave();
     return true;
 }
 
